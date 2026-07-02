@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using OrionLemonade.API.Authorization;
 using OrionLemonade.Application.DTOs;
 using OrionLemonade.Application.Interfaces;
+using System.Security.Claims;
 
 namespace OrionLemonade.API.Controllers;
 
@@ -40,6 +41,14 @@ public class SuppliersController : ControllerBase
         return Ok(supplier);
     }
 
+    [HttpGet("{id}/detail")]
+    public async Task<ActionResult<SupplierDetailDto>> GetDetail(int id, CancellationToken cancellationToken)
+    {
+        var detail = await _supplierService.GetDetailAsync(id, cancellationToken);
+        if (detail is null) return NotFound();
+        return Ok(detail);
+    }
+
     [HttpPost]
     public async Task<ActionResult<SupplierDto>> Create(CreateSupplierDto dto, CancellationToken cancellationToken)
     {
@@ -59,6 +68,22 @@ public class SuppliersController : ControllerBase
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
         var deleted = await _supplierService.DeleteAsync(id, cancellationToken);
+        if (!deleted) return NotFound();
+        return NoContent();
+    }
+
+    [HttpPost("{id}/payments")]
+    public async Task<ActionResult<SupplierPaymentDto>> AddPayment(int id, CreateSupplierPaymentDto dto, CancellationToken cancellationToken)
+    {
+        var userId = int.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : 0;
+        var payment = await _supplierService.AddPaymentAsync(id, dto, userId, cancellationToken);
+        return Ok(payment);
+    }
+
+    [HttpDelete("payments/{paymentId}")]
+    public async Task<IActionResult> DeletePayment(int paymentId, CancellationToken cancellationToken)
+    {
+        var deleted = await _supplierService.DeletePaymentAsync(paymentId, cancellationToken);
         if (!deleted) return NotFound();
         return NoContent();
     }
