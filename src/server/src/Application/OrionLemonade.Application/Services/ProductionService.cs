@@ -68,7 +68,42 @@ public class ProductionService : IProductionService
                 .ThenInclude(c => c.Ingredient)
             .FirstOrDefaultAsync(b => b.Id == id, cancellationToken);
 
-        return batch is null ? null : MapToDetailDto(batch);
+        if (batch is null) return null;
+
+        var dto = MapToDetailDto(batch);
+
+        // Calculate ingredient costs
+        var exchangeRate = await GetCurrentExchangeRateAsync(cancellationToken);
+        foreach (var consumption in dto.IngredientConsumptions)
+        {
+            var receipts = await _dbContext.Set<IngredientReceipt>()
+                .Where(r => r.BranchId == batch.BranchId && r.IngredientId == consumption.IngredientId)
+                .Select(r => new { r.Quantity, r.UnitPrice, r.Currency })
+                .ToListAsync(cancellationToken);
+
+            if (receipts.Any())
+            {
+                var totalQty = receipts.Sum(r => r.Quantity);
+                consumption.UnitPriceUsd = totalQty > 0
+                    ? receipts.Sum(r => r.Quantity * (r.Currency == Currency.Usd
+                        ? r.UnitPrice
+                        : r.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1))) / totalQty
+                    : 0m;
+
+                var qty = consumption.ActualQuantity > 0 ? consumption.ActualQuantity : consumption.PlannedQuantity;
+                consumption.TotalUsd = qty * consumption.UnitPriceUsd;
+                consumption.TotalTjs = consumption.TotalUsd * exchangeRate;
+            }
+        }
+
+        // Get block size from active price list
+        var blockSize = await _dbContext.Set<PriceListItem>()
+            .Where(p => p.RecipeId == batch.RecipeId && p.PriceList!.IsActive)
+            .Select(p => p.BlockSize)
+            .FirstOrDefaultAsync(cancellationToken);
+        dto.BlockSize = blockSize > 0 ? blockSize : 1;
+
+        return dto;
     }
 
     public async Task<ProductionBatchDto> CreateBatchAsync(CreateProductionBatchDto dto, int userId, CancellationToken cancellationToken = default)

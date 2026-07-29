@@ -567,7 +567,7 @@ function CreateBatchModal({ recipes, branches, onClose, onSave }) {
 function BatchDetailModal({ batch, onClose }) {
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-      <div className="bg-[hsl(var(--card))] rounded-xl p-6 w-full max-w-2xl shadow-xl max-h-[90vh] overflow-y-auto">
+      <div className="bg-[hsl(var(--card))] rounded-xl p-6 w-full max-w-4xl shadow-xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-lg font-semibold text-[hsl(var(--foreground))]">Партия {batch.batchNumber}</h2>
           <button onClick={onClose} className="text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]">
@@ -622,6 +622,9 @@ function BatchDetailModal({ batch, onClose }) {
                       <th className="text-left p-2 text-[hsl(var(--muted-foreground))]">Ингредиент</th>
                       <th className="text-right p-2 text-[hsl(var(--muted-foreground))]">План</th>
                       <th className="text-right p-2 text-[hsl(var(--muted-foreground))]">Факт</th>
+                      <th className="text-right p-2 text-[hsl(var(--muted-foreground))]">Цена/ед (USD)</th>
+                      <th className="text-right p-2 text-[hsl(var(--muted-foreground))]">Сумма USD</th>
+                      <th className="text-right p-2 text-[hsl(var(--muted-foreground))]">Сумма TJS</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -632,9 +635,48 @@ function BatchDetailModal({ batch, onClose }) {
                         <td className={`p-2 text-right ${c.actualQuantity > 0 ? 'text-[hsl(var(--success))]' : 'text-[hsl(var(--muted-foreground))]'}`}>
                           {c.actualQuantity > 0 ? `${c.actualQuantity} ${unitLabels[c.unit]}` : '-'}
                         </td>
+                        <td className="p-2 text-right text-[hsl(var(--foreground))]">${(c.unitPriceUsd || 0).toFixed(4)}</td>
+                        <td className="p-2 text-right text-[hsl(var(--foreground))]">${(c.totalUsd || 0).toFixed(2)}</td>
+                        <td className="p-2 text-right text-[hsl(var(--foreground))]">{(c.totalTjs || 0).toFixed(2)}</td>
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    {(() => {
+                      const totalUsd = batch.ingredientConsumptions.reduce((sum, c) => sum + (c.totalUsd || 0), 0);
+                      const totalTjs = batch.ingredientConsumptions.reduce((sum, c) => sum + (c.totalTjs || 0), 0);
+                      const qty = batch.actualQuantity > 0 ? batch.actualQuantity : batch.plannedQuantity;
+                      const bs = batch.blockSize || 1;
+                      const unitCostUsd = qty > 0 ? totalUsd / qty : 0;
+                      const unitCostTjs = qty > 0 ? totalTjs / qty : 0;
+                      const blockCostUsd = unitCostUsd * bs;
+                      const blockCostTjs = unitCostTjs * bs;
+                      return (
+                        <>
+                          <tr className="border-t-2 border-[hsl(var(--border))] bg-[hsl(var(--muted))]/50">
+                            <td colSpan={3} className="p-2 text-right font-semibold text-[hsl(var(--foreground))]">Итого за партию:</td>
+                            <td className="p-2"></td>
+                            <td className="p-2 text-right font-semibold text-[hsl(var(--foreground))]">${totalUsd.toFixed(2)}</td>
+                            <td className="p-2 text-right font-semibold text-[hsl(var(--foreground))]">{totalTjs.toFixed(2)}</td>
+                          </tr>
+                          <tr className="bg-[hsl(var(--muted))]/50">
+                            <td colSpan={3} className="p-2 text-right text-sm text-[hsl(var(--muted-foreground))]">Себестоимость 1 шт:</td>
+                            <td className="p-2"></td>
+                            <td className="p-2 text-right text-sm text-[hsl(var(--foreground))]">${unitCostUsd.toFixed(4)}</td>
+                            <td className="p-2 text-right text-sm text-[hsl(var(--foreground))]">{unitCostTjs.toFixed(4)}</td>
+                          </tr>
+                          <tr className="bg-[hsl(var(--primary))]/10">
+                            <td colSpan={3} className="p-2 text-right font-semibold text-[hsl(var(--primary))]">
+                              Себестоимость 1 блока ({bs} шт):
+                            </td>
+                            <td className="p-2"></td>
+                            <td className="p-2 text-right font-semibold text-[hsl(var(--primary))]">${blockCostUsd.toFixed(2)}</td>
+                            <td className="p-2 text-right font-semibold text-[hsl(var(--primary))]">{blockCostTjs.toFixed(2)}</td>
+                          </tr>
+                        </>
+                      );
+                    })()}
+                  </tfoot>
                 </table>
               </div>
             </div>

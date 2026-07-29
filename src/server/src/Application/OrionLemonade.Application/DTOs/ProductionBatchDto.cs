@@ -29,6 +29,7 @@ public class ProductionBatchDto
 public class ProductionBatchDetailDto : ProductionBatchDto
 {
     public List<BatchIngredientConsumptionDto> IngredientConsumptions { get; set; } = new();
+    public int BlockSize { get; set; } = 1;
 }
 
 public class CreateProductionBatchDto
@@ -69,6 +70,9 @@ public class BatchIngredientConsumptionDto
     public decimal PlannedQuantity { get; set; }
     public decimal ActualQuantity { get; set; }
     public BaseUnit Unit { get; set; }
+    public decimal UnitPriceUsd { get; set; }
+    public decimal TotalUsd { get; set; }
+    public decimal TotalTjs { get; set; }
 }
 
 public class BatchIngredientConsumptionInputDto
