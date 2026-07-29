@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Calculator, Clock, Gift, Wallet, FileText, TrendingUp, Plus, Trash2, X, Play, CheckCircle, DollarSign, XCircle, Eye, Download } from 'lucide-react';
+import { Calculator, Clock, Gift, Wallet, FileText, TrendingUp, Plus, Trash2, X, Play, CheckCircle, DollarSign, XCircle, Eye, Download, Maximize2, Minimize2 } from 'lucide-react';
 import {
   getTimesheets, createTimesheet, updateTimesheet, deleteTimesheet,
   getBonuses, createBonus, deleteBonus,
@@ -567,6 +567,9 @@ function TimesheetsTab({ branches, employees, selectedBranch, selectedEmployee, 
   const [advances, setAdvances] = useState([]);
   const [editCell, setEditCell] = useState(null); // { employeeId, day }
   const [editValue, setEditValue] = useState('');
+  const [pendingChanges, setPendingChanges] = useState({});
+  const [savingAll, setSavingAll] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -707,57 +710,115 @@ function TimesheetsTab({ branches, employees, selectedBranch, selectedEmployee, 
     URL.revokeObjectURL(link.href);
   }
 
-  async function handleCellClick(employee, day) {
-    const existing = timesheetMap[employee.id]?.[day];
+  function handleCellClick(employee, day) {
+    // Save current edit to pending before switching
+    if (editCell) {
+      saveToPending();
+    }
+    const pendingKey = `${employee.id}-${day}`;
+    const pendingVal = pendingChanges[pendingKey];
+    const existing = pendingVal !== undefined ? pendingVal.hours : timesheetMap[employee.id]?.[day];
     setEditCell({ employeeId: employee.id, day, employee });
     setEditValue(existing?.toString() || '8');
   }
 
-  async function handleCellSave() {
+  function saveToPending() {
     if (!editCell) return;
     const { employeeId, day, employee } = editCell;
     const hours = parseFloat(editValue);
+    const key = `${employeeId}-${day}`;
+    const original = timesheetMap[employeeId]?.[day];
 
-    try {
-      const existingId = timesheetIdMap[employeeId]?.[day];
+    // Only add to pending if value actually changed
+    if (hours !== original && !(isNaN(hours) && !original)) {
+      setPendingChanges(prev => ({ ...prev, [key]: { employeeId, day, hours: isNaN(hours) ? 0 : hours, employee } }));
+    }
+    setEditCell(null);
+  }
 
-      if (hours > 0) {
-        if (existingId) {
-          await updateTimesheet(existingId, { hoursWorked: hours, overtimeHours: null, notes: null });
-        } else {
-          const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-          await createTimesheet({
-            employeeId,
-            branchId: employee.branchId,
-            workDate: dateStr,
-            hoursWorked: hours,
-            overtimeHours: null,
-            notes: null
-          });
+  function handleCellBlur() {
+    saveToPending();
+  }
+
+  function handleCellKeyDown(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      saveToPending();
+      // Move to next employee in same day
+      if (editCell) {
+        const idx = filteredEmployees.findIndex(emp => emp.id === editCell.employeeId);
+        if (idx >= 0 && idx < filteredEmployees.length - 1) {
+          const nextEmp = filteredEmployees[idx + 1];
+          setTimeout(() => handleCellClick(nextEmp, editCell.day), 0);
         }
-      } else if (existingId) {
-        await deleteTimesheet(existingId);
       }
+    } else if (e.key === 'Escape') {
       setEditCell(null);
+    }
+  }
+
+  async function handleSaveAll() {
+    const entries = Object.values(pendingChanges);
+    if (entries.length === 0) return;
+
+    setSavingAll(true);
+    try {
+      for (const { employeeId, day, hours, employee } of entries) {
+        const existingId = timesheetIdMap[employeeId]?.[day];
+        if (hours > 0) {
+          if (existingId) {
+            await updateTimesheet(existingId, { hoursWorked: hours, overtimeHours: null, notes: null });
+          } else {
+            const dateStr = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+            await createTimesheet({
+              employeeId,
+              branchId: employee.branchId,
+              workDate: dateStr,
+              hoursWorked: hours,
+              overtimeHours: null,
+              notes: null
+            });
+          }
+        } else if (existingId) {
+          await deleteTimesheet(existingId);
+        }
+      }
+      setPendingChanges({});
       await loadData();
     } catch (err) {
       setError(err.message);
+    } finally {
+      setSavingAll(false);
     }
   }
+
+  function handleDiscardChanges() {
+    setPendingChanges({});
+    setEditCell(null);
+  }
+
+  const pendingCount = Object.keys(pendingChanges).length;
 
   const months = ['', 'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
 
   if (loading) return <div className={mutedClass}>Загрузка...</div>;
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
+    <div className={isFullscreen ? 'fixed inset-0 z-50 bg-[hsl(var(--background))] flex flex-col p-4 overflow-hidden' : 'space-y-4'}>
+      <div className="flex justify-end gap-2">
+        <button
+          onClick={() => setIsFullscreen(!isFullscreen)}
+          className="px-3 py-2 bg-[hsl(var(--muted))] text-[hsl(var(--foreground))] rounded-lg flex items-center gap-2 hover:bg-[hsl(var(--muted))]/80 text-sm"
+        >
+          {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+          {isFullscreen ? 'Свернуть' : 'На весь экран'}
+        </button>
         <button onClick={exportToExcel} className={buttonPrimary + " flex items-center gap-2"}>
           <Download className="w-4 h-4" />
           Экспорт в Excel
         </button>
       </div>
-      <div className={`${cardClass} overflow-auto`}>
+      <div className={`${cardClass} overflow-auto ${isFullscreen ? 'flex-1 min-h-0' : ''}`}>
         <table className="w-full text-sm border-collapse">
           <thead className="sticky top-0 bg-[hsl(var(--card))] z-10">
             <tr className="border-b border-[hsl(var(--border))]">
@@ -791,21 +852,24 @@ function TimesheetsTab({ branches, employees, selectedBranch, selectedEmployee, 
                     <td className={`p-2 ${textClass} font-medium border-r border-[hsl(var(--border))] sticky left-8 bg-[hsl(var(--card))] truncate max-w-[140px]`} title={emp.fullName}>{emp.fullName}</td>
                     <td className={`p-2 text-right ${mutedClass} border-r border-[hsl(var(--border))]`}>{emp.dailyRate || '-'}</td>
                     {days.map(day => {
-                      const hours = timesheetMap[emp.id]?.[day];
+                      const pendingKey = `${emp.id}-${day}`;
+                      const isPending = pendingChanges[pendingKey] !== undefined;
+                      const hours = isPending ? pendingChanges[pendingKey].hours : timesheetMap[emp.id]?.[day];
+                      const displayHours = hours > 0 ? hours : '';
                       const isEditing = editCell?.employeeId === emp.id && editCell?.day === day;
                       return (
                         <td
                           key={day}
                           onClick={() => !isEditing && handleCellClick(emp, day)}
-                          className={`p-0 text-center cursor-pointer border border-[hsl(var(--border))]/30 ${isWeekend(day) ? 'bg-[hsl(var(--warning))]/5' : ''} ${hours ? 'bg-[hsl(var(--primary))]/10' : ''} hover:bg-[hsl(var(--primary))]/20`}
+                          className={`p-0 text-center cursor-pointer border border-[hsl(var(--border))]/30 ${isWeekend(day) ? 'bg-[hsl(var(--warning))]/5' : ''} ${isPending ? 'bg-[hsl(var(--success))]/20' : hours ? 'bg-[hsl(var(--primary))]/10' : ''} hover:bg-[hsl(var(--primary))]/20`}
                         >
                           {isEditing ? (
                             <input
                               type="number"
                               value={editValue}
                               onChange={e => setEditValue(e.target.value)}
-                              onBlur={handleCellSave}
-                              onKeyDown={e => e.key === 'Enter' && handleCellSave()}
+                              onBlur={handleCellBlur}
+                              onKeyDown={handleCellKeyDown}
                               className="w-full h-full p-1 text-center bg-[hsl(var(--primary))]/20 border-0 outline-none text-sm"
                               autoFocus
                               min="0"
@@ -813,8 +877,8 @@ function TimesheetsTab({ branches, employees, selectedBranch, selectedEmployee, 
                               step="0.5"
                             />
                           ) : (
-                            <span className={`block py-1 ${hours ? 'text-[hsl(var(--primary))] font-medium' : mutedClass}`}>
-                              {hours || ''}
+                            <span className={`block py-1 ${isPending ? 'text-[hsl(var(--success))] font-bold' : hours ? 'text-[hsl(var(--primary))] font-medium' : mutedClass}`}>
+                              {displayHours}
                             </span>
                           )}
                         </td>
@@ -858,7 +922,31 @@ function TimesheetsTab({ branches, employees, selectedBranch, selectedEmployee, 
           )}
         </table>
       </div>
-      <p className={`text-sm ${mutedClass}`}>Кликните на ячейку чтобы добавить/изменить часы</p>
+      {pendingCount > 0 ? (
+        <div className="flex items-center justify-between p-3 bg-[hsl(var(--success))]/10 border border-[hsl(var(--success))]/30 rounded-lg">
+          <span className="text-sm text-[hsl(var(--foreground))]">
+            Несохранённых изменений: <strong>{pendingCount}</strong>
+          </span>
+          <div className="flex gap-2">
+            <button
+              onClick={handleDiscardChanges}
+              className="px-4 py-2 rounded-lg border border-[hsl(var(--border))] text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))] text-sm"
+            >
+              Отменить
+            </button>
+            <button
+              onClick={handleSaveAll}
+              disabled={savingAll}
+              className="px-4 py-2 rounded-lg bg-[hsl(var(--success))] text-white hover:opacity-90 disabled:opacity-50 text-sm font-medium flex items-center gap-2"
+            >
+              <CheckCircle className="w-4 h-4" />
+              {savingAll ? 'Сохранение...' : 'Сохранить всё'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <p className={`text-sm ${mutedClass}`}>Кликните на ячейку, введите часы, нажмите Enter для перехода к следующему. Все изменения сохраняются кнопкой.</p>
+      )}
     </div>
   );
 }
