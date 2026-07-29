@@ -6,7 +6,9 @@
       "Bash(dotnet add:*)",
       "Bash(dotnet build:*)",
       "Bash(tasklist:*)",
-      "Bash(taskkill:*)"
+      "Bash(taskkill:*)",
+      "Bash(npm run:*)",
+      "Bash(dotnet run:*)"
     ]
   }
 }

@@ -262,6 +262,8 @@ export default function ProductStockPage() {
                         <th className={`text-right p-3 ${mutedClass} font-medium`}>Кол-во блоков</th>
                         <th className={`text-right p-3 ${mutedClass} font-medium`}>Стоимость TJS</th>
                         <th className={`text-right p-3 ${mutedClass} font-medium`}>Стоимость USD</th>
+                        <th className={`text-right p-3 ${mutedClass} font-medium`}>1 блок (TJS)</th>
+                        <th className={`text-right p-3 ${mutedClass} font-medium`}>1 блок (USD)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -280,6 +282,18 @@ export default function ProductStockPage() {
                           </td>
                           <td className={`p-3 text-right ${textClass}`}>{product.totalValueTjs.toFixed(2)}</td>
                           <td className={`p-3 text-right ${textClass}`}>${product.totalValueUsd.toFixed(2)}</td>
+                          <td className={`p-3 text-right ${textClass}`}>
+                            {blockSizeMap[product.recipeId] && product.totalQuantity > 0
+                              ? (product.totalValueTjs / product.totalQuantity * blockSizeMap[product.recipeId]).toFixed(2)
+                              : <span className={mutedClass}>—</span>
+                            }
+                          </td>
+                          <td className={`p-3 text-right ${textClass}`}>
+                            {blockSizeMap[product.recipeId] && product.totalQuantity > 0
+                              ? '$' + (product.totalValueUsd / product.totalQuantity * blockSizeMap[product.recipeId]).toFixed(2)
+                              : <span className={mutedClass}>—</span>
+                            }
+                          </td>
                         </tr>
                       ))}
                     </tbody>

@@ -253,10 +253,33 @@ public class ProductionService : IProductionService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // Add finished product to ProductStock
-        // Calculate unit cost based on ingredient costs (simplified: use exchange rate for now)
+        // Calculate unit cost based on actual ingredient consumption costs
         var exchangeRate = await GetCurrentExchangeRateAsync(cancellationToken);
-        var unitCostTjs = 0m; // Cost calculation would require ingredient prices
-        var unitCostUsd = unitCostTjs / (exchangeRate > 0 ? exchangeRate : 1);
+
+        var totalCostUsd = 0m;
+        foreach (var consumption in batch.IngredientConsumptions)
+        {
+            // Get weighted average price for this ingredient from receipts
+            var avgPrice = await _dbContext.Set<IngredientReceipt>()
+                .Where(r => r.BranchId == batch.BranchId && r.IngredientId == consumption.IngredientId)
+                .Select(r => new { r.Quantity, r.UnitPrice, r.Currency })
+                .ToListAsync(cancellationToken);
+
+            if (avgPrice.Any())
+            {
+                var totalQty = avgPrice.Sum(r => r.Quantity);
+                var weightedAvgUsd = totalQty > 0
+                    ? avgPrice.Sum(r => r.Quantity * (r.Currency == Domain.Enums.Currency.Usd
+                        ? r.UnitPrice
+                        : r.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1))) / totalQty
+                    : 0m;
+
+                totalCostUsd += consumption.ActualQuantity * weightedAvgUsd;
+            }
+        }
+
+        var unitCostUsd = dto.ActualQuantity > 0 ? totalCostUsd / dto.ActualQuantity : 0m;
+        var unitCostTjs = unitCostUsd * exchangeRate;
 
         await _productStockService.AddFromProductionAsync(
             batch.BranchId,
