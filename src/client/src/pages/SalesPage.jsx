@@ -50,8 +50,12 @@ export default function SalesPage() {
   const [priceLists, setPriceLists] = useState([]);
   const [selectedBranch, setSelectedBranch] = useState('');
   const [selectedClient, setSelectedClient] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - 1);
+    return d.toISOString().slice(0, 10);
+  });
+  const [dateTo, setDateTo] = useState(() => new Date().toISOString().slice(0, 10));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -279,10 +283,10 @@ export default function SalesPage() {
         <table className="w-full">
           <thead className="sticky top-0 bg-[hsl(var(--card))]">
             <tr className="border-b border-[hsl(var(--border))]">
-              <th className={`text-left p-3 ${mutedClass} font-medium`}>Номер</th>
               <th className={`text-left p-3 ${mutedClass} font-medium`}>Дата</th>
               <th className={`text-left p-3 ${mutedClass} font-medium`}>Филиал</th>
               <th className={`text-left p-3 ${mutedClass} font-medium`}>Клиент</th>
+              <th className={`text-right p-3 ${mutedClass} font-medium`}>Кол-во блоков</th>
               <th className={`text-center p-3 ${mutedClass} font-medium`}>Статус</th>
               <th className={`text-center p-3 ${mutedClass} font-medium`}>Оплата</th>
               <th className={`text-right p-3 ${mutedClass} font-medium`}>Сумма (TJS)</th>
@@ -294,16 +298,16 @@ export default function SalesPage() {
             {sales.length === 0 ? (
               <tr>
                 <td colSpan={9} className={`p-8 text-center ${mutedClass}`}>
-                  Нет продаж
+                  Нет продаж за выбранный период
                 </td>
               </tr>
             ) : (
               sales.map(sale => (
                 <tr key={sale.id} className="border-b border-[hsl(var(--border))] last:border-0 hover:bg-[hsl(var(--muted))]/50">
-                  <td className={`p-3 ${textClass} font-mono`}>{sale.saleNumber}</td>
-                  <td className={`p-3 ${textClass}`}>{new Date(sale.saleDate).toLocaleDateString()}</td>
+                  <td className={`p-3 ${textClass}`}>{new Date(sale.saleDate).toLocaleDateString('ru-RU')}</td>
                   <td className={`p-3 ${textClass}`}>{sale.branchName}</td>
                   <td className={`p-3 ${textClass}`}>{sale.clientName}</td>
+                  <td className={`p-3 text-right ${textClass}`}>{sale.totalBlocks}</td>
                   <td className="p-3 text-center">
                     <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[sale.statusName] || ''}`}>
                       {statusLabels[sale.statusName] || sale.statusName}
@@ -867,11 +871,18 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
     notes: sale.notes || ''
   });
   const [items, setItems] = useState(
-    (sale.items || []).map(i => ({
-      recipeId: i.recipeId.toString(),
-      quantity: i.quantity.toString(),
-      unitPriceTjs: i.unitPriceTjs.toString()
-    }))
+    (sale.items || []).map(i => {
+      const bs = i.blockSize || 1;
+      const isBlock = bs > 1;
+      return {
+        recipeId: i.recipeId.toString(),
+        quantity: isBlock ? Math.floor(i.quantity / bs).toString() : i.quantity.toString(),
+        unitPriceTjs: i.unitPriceTjs.toString(),
+        pricePerBlockTjs: (i.unitPriceTjs * bs).toString(),
+        blockSize: bs,
+        useBlocks: isBlock
+      };
+    })
   );
   const [priceListItems, setPriceListItems] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -883,7 +894,20 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
   useEffect(() => {
     if (form.priceListId) {
       getPriceListDetail(form.priceListId)
-        .then(data => setPriceListItems(data.items || []))
+        .then(data => {
+          const loaded = data.items || [];
+          setPriceListItems(loaded);
+          if (loaded.length > 0) {
+            setItems(prev => prev.map(item => {
+              if (!item.recipeId) return item;
+              const match = loaded.find(pi => pi.recipeId.toString() === item.recipeId.toString());
+              if (!match) return item;
+              const bs = match.blockSize || 1;
+              const ppb = match.pricePerBlockTjs != null ? match.pricePerBlockTjs : match.priceTjs * bs;
+              return { ...item, unitPriceTjs: match.priceTjs.toString(), pricePerBlockTjs: ppb.toString(), blockSize: bs, useBlocks: bs > 1 };
+            }));
+          }
+        })
         .catch(() => setPriceListItems([]));
     } else {
       setPriceListItems([]);
@@ -891,16 +915,25 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
   }, [form.priceListId]);
 
   function addItem() {
-    setItems([...items, { recipeId: '', quantity: '1', unitPriceTjs: '' }]);
+    setItems([...items, { recipeId: '', quantity: '1', unitPriceTjs: '', pricePerBlockTjs: '', blockSize: 1, useBlocks: false }]);
   }
 
   function updateItem(index, field, value) {
     const newItems = [...items];
     newItems[index][field] = value;
+
     if (field === 'recipeId' && value && priceListItems.length > 0) {
       const priceItem = priceListItems.find(pi => pi.recipeId.toString() === value);
-      if (priceItem) newItems[index].unitPriceTjs = priceItem.priceTjs.toString();
+      if (priceItem) {
+        newItems[index].unitPriceTjs = priceItem.priceTjs.toString();
+        const bs = priceItem.blockSize || 1;
+        const ppb = priceItem.pricePerBlockTjs != null ? priceItem.pricePerBlockTjs : priceItem.priceTjs * bs;
+        newItems[index].pricePerBlockTjs = ppb.toString();
+        newItems[index].blockSize = bs;
+        newItems[index].useBlocks = bs > 1;
+      }
     }
+
     setItems(newItems);
   }
 
@@ -909,7 +942,11 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
   }
 
   const total = items.reduce((acc, item) => {
-    return acc + (parseInt(item.quantity) || 0) * (parseFloat(item.unitPriceTjs) || 0);
+    const qty = parseInt(item.quantity) || 0;
+    if (item.useBlocks) {
+      return acc + qty * (parseFloat(item.pricePerBlockTjs) || 0);
+    }
+    return acc + qty * (parseFloat(item.unitPriceTjs) || 0);
   }, 0);
 
   async function handleSubmit(e) {
@@ -918,7 +955,7 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
       setError('Добавьте хотя бы одну позицию');
       return;
     }
-    const invalidItems = items.filter(i => !i.recipeId || !i.quantity || !i.unitPriceTjs);
+    const invalidItems = items.filter(i => !i.recipeId || !i.quantity || (i.useBlocks ? !i.pricePerBlockTjs : !i.unitPriceTjs));
     if (invalidItems.length > 0) {
       setError('Заполните все поля позиций');
       return;
@@ -934,8 +971,11 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
         notes: form.notes || null,
         items: items.map(i => ({
           recipeId: parseInt(i.recipeId),
-          quantity: parseInt(i.quantity),
-          unitPriceTjs: parseFloat(i.unitPriceTjs)
+          quantity: i.useBlocks ? (parseInt(i.quantity) || 0) * (i.blockSize || 1) : (parseInt(i.quantity) || 0),
+          blockSize: i.useBlocks ? (i.blockSize || 1) : 1,
+          unitPriceTjs: i.useBlocks
+            ? (parseFloat(i.pricePerBlockTjs) || 0) / (i.blockSize || 1)
+            : parseFloat(i.unitPriceTjs)
         }))
       });
       onSave();
@@ -1040,11 +1080,11 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
             </div>
             <div className="space-y-2">
               {items.map((item, index) => (
-                <div key={index} className="flex gap-2 items-center p-2 bg-[hsl(var(--muted))]/30 rounded-lg">
+                <div key={index} className="flex gap-2 items-center p-2 bg-[hsl(var(--muted))]/30 rounded-lg flex-wrap">
                   <select
                     value={item.recipeId}
                     onChange={e => updateItem(index, 'recipeId', e.target.value)}
-                    className="flex-1 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
+                    className="flex-1 min-w-[140px] px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
                     required
                   >
                     <option value="">Выберите продукт</option>
@@ -1052,27 +1092,67 @@ function EditSaleModal({ sale, clients, recipes, priceLists, onClose, onSave, se
                       <option key={r.id} value={r.id}>{r.productName}</option>
                     ))}
                   </select>
+                  <select
+                    value={item.useBlocks ? 'block' : 'pcs'}
+                    onChange={e => updateItem(index, 'useBlocks', e.target.value === 'block')}
+                    className="w-20 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
+                  >
+                    <option value="pcs">шт</option>
+                    <option value="block">блок</option>
+                  </select>
                   <input
                     type="number"
                     min="1"
-                    placeholder="Кол-во"
+                    placeholder={item.useBlocks ? 'Блоков' : 'Кол-во'}
                     value={item.quantity}
                     onChange={e => updateItem(index, 'quantity', e.target.value)}
                     className="w-20 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
                     required
                   />
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    placeholder="Цена TJS"
-                    value={item.unitPriceTjs}
-                    onChange={e => updateItem(index, 'unitPriceTjs', e.target.value)}
-                    className="w-28 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
-                    required
-                  />
+                  {item.useBlocks && (
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs text-[hsl(var(--muted-foreground))]">×</span>
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.blockSize}
+                        onChange={e => updateItem(index, 'blockSize', parseInt(e.target.value) || 1)}
+                        className="w-14 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm text-center"
+                        title="Штук в блоке"
+                      />
+                      <span className="text-xs text-[hsl(var(--muted-foreground))] whitespace-nowrap">
+                        = {(parseInt(item.quantity) || 0) * (item.blockSize || 1)} шт
+                      </span>
+                    </div>
+                  )}
+                  {item.useBlocks ? (
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Цена/блок TJS"
+                      value={item.pricePerBlockTjs}
+                      onChange={e => updateItem(index, 'pricePerBlockTjs', e.target.value)}
+                      className="w-28 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
+                      required
+                    />
+                  ) : (
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      placeholder="Цена/шт TJS"
+                      value={item.unitPriceTjs}
+                      onChange={e => updateItem(index, 'unitPriceTjs', e.target.value)}
+                      className="w-28 px-2 py-1.5 rounded border border-[hsl(var(--border))] bg-[hsl(var(--background))] text-[hsl(var(--foreground))] text-sm"
+                      required
+                    />
+                  )}
                   <div className="w-24 text-right text-sm font-medium text-[hsl(var(--foreground))]">
-                    {((parseInt(item.quantity) || 0) * (parseFloat(item.unitPriceTjs) || 0)).toLocaleString()} TJS
+                    {item.useBlocks
+                      ? ((parseInt(item.quantity) || 0) * (parseFloat(item.pricePerBlockTjs) || 0)).toLocaleString()
+                      : ((parseInt(item.quantity) || 0) * (parseFloat(item.unitPriceTjs) || 0)).toLocaleString()
+                    } TJS
                   </div>
                   <button
                     type="button"

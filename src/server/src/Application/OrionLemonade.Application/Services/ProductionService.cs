@@ -77,8 +77,16 @@ public class ProductionService : IProductionService
         var batchDate = batch.PlannedDate.Date.AddDays(1); // include the batch date itself
         foreach (var consumption in dto.IngredientConsumptions)
         {
+            // Try last receipt before batch date
             var lastReceipt = await _dbContext.Set<IngredientReceipt>()
                 .Where(r => r.IngredientId == consumption.IngredientId && r.ReceiptDate < batchDate)
+                .OrderByDescending(r => r.ReceiptDate)
+                .Select(r => new { r.UnitPrice, r.Currency })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            // Fallback: closest receipt of any date
+            lastReceipt ??= await _dbContext.Set<IngredientReceipt>()
+                .Where(r => r.IngredientId == consumption.IngredientId)
                 .OrderByDescending(r => r.ReceiptDate)
                 .Select(r => new { r.UnitPrice, r.Currency })
                 .FirstOrDefaultAsync(cancellationToken);
@@ -296,6 +304,13 @@ public class ProductionService : IProductionService
         {
             var lastReceipt = await _dbContext.Set<IngredientReceipt>()
                 .Where(r => r.IngredientId == consumption.IngredientId && r.ReceiptDate < batchDate)
+                .OrderByDescending(r => r.ReceiptDate)
+                .Select(r => new { r.UnitPrice, r.Currency })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            // Fallback: closest receipt of any date
+            lastReceipt ??= await _dbContext.Set<IngredientReceipt>()
+                .Where(r => r.IngredientId == consumption.IngredientId)
                 .OrderByDescending(r => r.ReceiptDate)
                 .Select(r => new { r.UnitPrice, r.Currency })
                 .FirstOrDefaultAsync(cancellationToken);

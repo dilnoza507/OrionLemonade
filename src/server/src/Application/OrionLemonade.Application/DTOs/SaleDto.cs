@@ -22,6 +22,8 @@ public class SaleDto
     public decimal DebtTjs { get; set; }
     public DateTime? PaymentDueDate { get; set; }
     public string? Notes { get; set; }
+    public int TotalQuantity { get; set; }
+    public int TotalBlocks { get; set; }
     public int ItemCount { get; set; }
     public int? CreatedByUserId { get; set; }
     public string? CreatedByUserLogin { get; set; }

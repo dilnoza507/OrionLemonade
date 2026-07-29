@@ -467,6 +467,8 @@ public class SaleService : ISaleService
             DebtTjs = entity.DebtTjs,
             PaymentDueDate = entity.PaymentDueDate,
             Notes = entity.Notes,
+            TotalQuantity = entity.Items?.Sum(i => i.Quantity) ?? 0,
+            TotalBlocks = entity.Items?.Sum(i => i.BlockSize > 0 ? i.Quantity / i.BlockSize : i.Quantity) ?? 0,
             ItemCount = entity.Items?.Count ?? 0,
             CreatedByUserId = entity.CreatedByUserId,
             CreatedByUserLogin = entity.CreatedByUser?.Login,
