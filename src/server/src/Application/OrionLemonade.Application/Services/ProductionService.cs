@@ -72,23 +72,22 @@ public class ProductionService : IProductionService
 
         var dto = MapToDetailDto(batch);
 
-        // Calculate ingredient costs
+        // Calculate ingredient costs using last receipt before batch date
         var exchangeRate = await GetCurrentExchangeRateAsync(cancellationToken);
+        var batchDate = batch.PlannedDate.Date.AddDays(1); // include the batch date itself
         foreach (var consumption in dto.IngredientConsumptions)
         {
-            var receipts = await _dbContext.Set<IngredientReceipt>()
-                .Where(r => r.BranchId == batch.BranchId && r.IngredientId == consumption.IngredientId)
-                .Select(r => new { r.Quantity, r.UnitPrice, r.Currency })
-                .ToListAsync(cancellationToken);
+            var lastReceipt = await _dbContext.Set<IngredientReceipt>()
+                .Where(r => r.IngredientId == consumption.IngredientId && r.ReceiptDate < batchDate)
+                .OrderByDescending(r => r.ReceiptDate)
+                .Select(r => new { r.UnitPrice, r.Currency })
+                .FirstOrDefaultAsync(cancellationToken);
 
-            if (receipts.Any())
+            if (lastReceipt != null)
             {
-                var totalQty = receipts.Sum(r => r.Quantity);
-                consumption.UnitPriceUsd = totalQty > 0
-                    ? receipts.Sum(r => r.Quantity * (r.Currency == Currency.Usd
-                        ? r.UnitPrice
-                        : r.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1))) / totalQty
-                    : 0m;
+                consumption.UnitPriceUsd = lastReceipt.Currency == Currency.Usd
+                    ? lastReceipt.UnitPrice
+                    : lastReceipt.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1);
 
                 var qty = consumption.ActualQuantity > 0 ? consumption.ActualQuantity : consumption.PlannedQuantity;
                 consumption.TotalUsd = qty * consumption.UnitPriceUsd;
@@ -288,28 +287,26 @@ public class ProductionService : IProductionService
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         // Add finished product to ProductStock
-        // Calculate unit cost based on actual ingredient consumption costs
+        // Calculate unit cost using last receipt price before batch date
         var exchangeRate = await GetCurrentExchangeRateAsync(cancellationToken);
+        var batchDate = batch.PlannedDate.Date.AddDays(1);
 
         var totalCostUsd = 0m;
         foreach (var consumption in batch.IngredientConsumptions)
         {
-            // Get weighted average price for this ingredient from receipts
-            var avgPrice = await _dbContext.Set<IngredientReceipt>()
-                .Where(r => r.BranchId == batch.BranchId && r.IngredientId == consumption.IngredientId)
-                .Select(r => new { r.Quantity, r.UnitPrice, r.Currency })
-                .ToListAsync(cancellationToken);
+            var lastReceipt = await _dbContext.Set<IngredientReceipt>()
+                .Where(r => r.IngredientId == consumption.IngredientId && r.ReceiptDate < batchDate)
+                .OrderByDescending(r => r.ReceiptDate)
+                .Select(r => new { r.UnitPrice, r.Currency })
+                .FirstOrDefaultAsync(cancellationToken);
 
-            if (avgPrice.Any())
+            if (lastReceipt != null)
             {
-                var totalQty = avgPrice.Sum(r => r.Quantity);
-                var weightedAvgUsd = totalQty > 0
-                    ? avgPrice.Sum(r => r.Quantity * (r.Currency == Domain.Enums.Currency.Usd
-                        ? r.UnitPrice
-                        : r.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1))) / totalQty
-                    : 0m;
+                var priceUsd = lastReceipt.Currency == Domain.Enums.Currency.Usd
+                    ? lastReceipt.UnitPrice
+                    : lastReceipt.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1);
 
-                totalCostUsd += consumption.ActualQuantity * weightedAvgUsd;
+                totalCostUsd += consumption.ActualQuantity * priceUsd;
             }
         }
 
