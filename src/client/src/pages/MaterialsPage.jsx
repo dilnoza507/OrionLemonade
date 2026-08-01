@@ -7,7 +7,7 @@ import { getSuppliers } from '../api/suppliers';
 import { useBranchAccess } from '../hooks/useBranchAccess';
 
 const unitLabels = { Kg: 'кг', L: 'л', Pcs: 'шт' };
-const currencyLabels = { Uzs: 'UZS', Usd: 'USD', Tjs: 'TJS' };
+const currencyLabels = { Usd: 'USD', Tjs: 'TJS' };
 const reasonLabels = { Expired: 'Срок годности', Damaged: 'Повреждение', Lost: 'Утеря', Production: 'Производство', Other: 'Другое' };
 const movementTypeLabels = { Receipt: 'Приход', WriteOff: 'Списание', Production: 'Производство', TransferIn: 'Вход', TransferOut: 'Выход', Adjustment: 'Корректировка' };
 
@@ -30,6 +30,7 @@ export default function MaterialsPage() {
   const [suppliers, setSuppliers] = useState([]);
 
   const [selectedBranch, setSelectedBranch] = useState('');
+  const [selectedIngredient, setSelectedIngredient] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -246,6 +247,16 @@ export default function MaterialsPage() {
               <option key={b.id} value={b.id}>{b.name}</option>
             ))}
           </select>
+          <select
+            value={selectedIngredient}
+            onChange={e => setSelectedIngredient(e.target.value)}
+            className="bg-[hsl(var(--card))] border border-[hsl(var(--border))] rounded-lg px-3 py-2 text-[hsl(var(--foreground))]"
+          >
+            <option value="">Все ингредиенты</option>
+            {ingredients.map(i => (
+              <option key={i.id} value={i.id}>{i.name}</option>
+            ))}
+          </select>
           {activeTab === 'receipts' && (
             <button
               onClick={() => setShowReceiptModal(true)}
@@ -328,7 +339,9 @@ export default function MaterialsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-[hsl(var(--border))]">
-              {receipts.map(item => (
+              {receipts
+                .filter(item => !selectedIngredient || item.ingredientId?.toString() === selectedIngredient)
+                .map(item => (
                 <tr key={item.id} className="hover:bg-[hsl(var(--muted))]/30">
                   <td className={`p-4 ${textClass}`}>{new Date(item.receiptDate).toLocaleDateString('ru-RU')}</td>
                   <td className={`p-4 ${textClass}`}>{item.branchName}</td>
@@ -349,7 +362,7 @@ export default function MaterialsPage() {
                   </td>
                 </tr>
               ))}
-              {receipts.length === 0 && (
+              {receipts.filter(item => !selectedIngredient || item.ingredientId?.toString() === selectedIngredient).length === 0 && (
                 <tr>
                   <td colSpan={8} className={`p-8 text-center ${mutedClass}`}>Нет данных о приходах</td>
                 </tr>
@@ -498,7 +511,7 @@ function ReceiptModal({ ingredients, branches, suppliers, initialData, onClose, 
     quantity: initialData ? String(initialData.quantity) : '',
     unit: initialData?.unit ?? 'Kg',
     unitPrice: initialData ? String(initialData.unitPrice) : '',
-    currency: initialData?.currency ?? 'Uzs',
+    currency: initialData?.currency ?? 'Usd',
     receiptDate: initialData
       ? new Date(initialData.receiptDate).toISOString().split('T')[0]
       : new Date().toISOString().split('T')[0],
@@ -608,7 +621,6 @@ function ReceiptModal({ ingredients, branches, suppliers, initialData, onClose, 
             <div>
               <label className="block text-[hsl(var(--muted-foreground))] text-sm mb-1">Валюта</label>
               <select value={form.currency} onChange={e => setForm({ ...form, currency: e.target.value })} className={inputClass}>
-                <option value="Uzs">UZS</option>
                 <option value="Usd">USD</option>
                 <option value="Tjs">TJS</option>
               </select>

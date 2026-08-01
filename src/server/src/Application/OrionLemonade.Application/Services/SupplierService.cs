@@ -29,8 +29,7 @@ public class SupplierService : ISupplierService
             .OrderBy(e => e.Name)
             .ToListAsync(cancellationToken);
 
-        var rate = await GetExchangeRateAsync(cancellationToken);
-        var balances = await ComputeBalancesAsync(entities.Select(e => e.Id).ToList(), rate, cancellationToken);
+        var balances = await ComputeBalancesAsync(entities.Select(e => e.Id).ToList(), cancellationToken);
 
         return entities.Select(e => {
             var dto = MapToDto(e);
@@ -46,8 +45,7 @@ public class SupplierService : ISupplierService
             .OrderBy(e => e.Name)
             .ToListAsync(cancellationToken);
 
-        var rate = await GetExchangeRateAsync(cancellationToken);
-        var balances = await ComputeBalancesAsync(entities.Select(e => e.Id).ToList(), rate, cancellationToken);
+        var balances = await ComputeBalancesAsync(entities.Select(e => e.Id).ToList(), cancellationToken);
 
         return entities.Select(e => {
             var dto = MapToDto(e);
@@ -61,8 +59,6 @@ public class SupplierService : ISupplierService
         var entity = await _dbContext.Set<Supplier>().FindAsync([id], cancellationToken);
         if (entity is null) return null;
 
-        var rate = await GetExchangeRateAsync(cancellationToken);
-
         var receipts = await _dbContext.Set<IngredientReceipt>()
             .Include(r => r.Ingredient)
             .Where(r => r.SupplierId == id)
@@ -74,37 +70,57 @@ public class SupplierService : ISupplierService
             .OrderByDescending(p => p.PaymentDate)
             .ToListAsync(cancellationToken);
 
-        decimal ToTjs(decimal amount, string currency) => currency == "Usd" ? amount * rate : amount;
+        // Collect all unique dates from receipts and payments to batch-fetch exchange rates
+        var allDates = receipts.Select(r => r.ReceiptDate)
+            .Concat(payments.Select(p => p.PaymentDate))
+            .Select(d => d.Date)
+            .Distinct()
+            .ToList();
 
-        var receiptDtos = receipts.Select(r => new SupplierReceiptDto
+        var ratesByDate = new Dictionary<DateTime, decimal>();
+        foreach (var date in allDates)
         {
-            Id = r.Id,
-            ReceiptDate = r.ReceiptDate,
-            IngredientName = r.Ingredient?.Name ?? "—",
-            Quantity = r.Quantity,
-            Unit = r.Unit.ToString(),
-            UnitPrice = r.UnitPrice,
-            TotalPrice = r.TotalPrice,
-            Currency = r.Currency.ToString(),
-            TotalTjs = ToTjs(r.TotalPrice, r.Currency.ToString()),
-            DocumentNumber = r.DocumentNumber,
-            Notes = r.Notes
+            ratesByDate[date] = await GetExchangeRateByDateAsync(date, cancellationToken);
+        }
+
+        var receiptDtos = receipts.Select(r =>
+        {
+            var rateForDate = ratesByDate.GetValueOrDefault(r.ReceiptDate.Date, 10.9m);
+            return new SupplierReceiptDto
+            {
+                Id = r.Id,
+                ReceiptDate = r.ReceiptDate,
+                IngredientName = r.Ingredient?.Name ?? "—",
+                Quantity = r.Quantity,
+                Unit = r.Unit.ToString(),
+                UnitPrice = r.UnitPrice,
+                TotalPrice = r.TotalPrice,
+                Currency = r.Currency.ToString(),
+                TotalTjs = r.Currency.ToString() == "Usd" ? r.TotalPrice * rateForDate : r.TotalPrice,
+                DocumentNumber = r.DocumentNumber,
+                Notes = r.Notes
+            };
         }).ToList();
 
-        var paymentDtos = payments.Select(p => new SupplierPaymentDto
+        var paymentDtos = payments.Select(p =>
         {
-            Id = p.Id,
-            PaymentDate = p.PaymentDate,
-            Amount = p.Amount,
-            Currency = p.Currency.ToString(),
-            AmountTjs = ToTjs(p.Amount, p.Currency.ToString()),
-            Notes = p.Notes,
-            CreatedAt = p.CreatedAt
+            var rateForDate = ratesByDate.GetValueOrDefault(p.PaymentDate.Date, 10.9m);
+            return new SupplierPaymentDto
+            {
+                Id = p.Id,
+                PaymentDate = p.PaymentDate,
+                Amount = p.Amount,
+                Currency = p.Currency.ToString(),
+                AmountTjs = p.Currency.ToString() == "Usd" ? p.Amount * rateForDate : p.Amount,
+                Notes = p.Notes,
+                CreatedAt = p.CreatedAt
+            };
         }).ToList();
 
         var totalReceiptsTjs = receiptDtos.Sum(r => r.TotalTjs);
         var totalPaymentsTjs = paymentDtos.Sum(p => p.AmountTjs);
 
+        var currentRate = await GetExchangeRateAsync(cancellationToken);
         var dto = MapToDto(entity);
         dto.BalanceTjs = totalReceiptsTjs - totalPaymentsTjs;
 
@@ -125,7 +141,7 @@ public class SupplierService : ISupplierService
             Payments = paymentDtos,
             TotalReceiptsTjs = totalReceiptsTjs,
             TotalPaymentsTjs = totalPaymentsTjs,
-            ExchangeRate = rate
+            ExchangeRate = currentRate
         };
     }
 
@@ -145,7 +161,7 @@ public class SupplierService : ISupplierService
         _dbContext.Set<SupplierPayment>().Add(payment);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        var rate = await GetExchangeRateAsync(cancellationToken);
+        var rate = await GetExchangeRateByDateAsync(payment.PaymentDate, cancellationToken);
         decimal amountTjs = dto.Currency == Domain.Enums.Currency.Usd ? dto.Amount * rate : dto.Amount;
 
         return new SupplierPaymentDto
@@ -228,7 +244,25 @@ public class SupplierService : ISupplierService
         return rate?.Rate ?? 10.9m;
     }
 
-    private async Task<Dictionary<int, decimal>> ComputeBalancesAsync(List<int> supplierIds, decimal rate, CancellationToken cancellationToken)
+    private async Task<decimal> GetExchangeRateByDateAsync(DateTime date, CancellationToken cancellationToken)
+    {
+        var dateOnly = DateOnly.FromDateTime(date);
+
+        // Find rate on or before the given date
+        var rate = await _dbContext.Set<ExchangeRate>()
+            .Where(r => r.RateDate <= dateOnly)
+            .OrderByDescending(r => r.RateDate)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        // Fallback: closest rate of any date
+        rate ??= await _dbContext.Set<ExchangeRate>()
+            .OrderByDescending(r => r.RateDate)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        return rate?.Rate ?? 10.9m;
+    }
+
+    private async Task<Dictionary<int, decimal>> ComputeBalancesAsync(List<int> supplierIds, CancellationToken cancellationToken)
     {
         var receipts = await _dbContext.Set<IngredientReceipt>()
             .Where(r => r.SupplierId != null && supplierIds.Contains(r.SupplierId!.Value))
@@ -238,17 +272,34 @@ public class SupplierService : ISupplierService
             .Where(p => supplierIds.Contains(p.SupplierId))
             .ToListAsync(cancellationToken);
 
-        decimal ToTjs(decimal amount, Domain.Enums.Currency currency) =>
-            currency == Domain.Enums.Currency.Usd ? amount * rate : amount;
+        // Collect all unique dates and fetch exchange rates
+        var allDates = receipts.Select(r => r.ReceiptDate.Date)
+            .Concat(payments.Select(p => p.PaymentDate.Date))
+            .Distinct()
+            .ToList();
+
+        var ratesByDate = new Dictionary<DateTime, decimal>();
+        foreach (var date in allDates)
+        {
+            ratesByDate[date] = await GetExchangeRateByDateAsync(date, cancellationToken);
+        }
 
         var receiptsBySupplier = receipts
             .Where(r => r.SupplierId.HasValue)
             .GroupBy(r => r.SupplierId!.Value)
-            .ToDictionary(g => g.Key, g => g.Sum(r => ToTjs(r.TotalPrice, r.Currency)));
+            .ToDictionary(g => g.Key, g => g.Sum(r =>
+            {
+                var rate = ratesByDate.GetValueOrDefault(r.ReceiptDate.Date, 10.9m);
+                return r.Currency == Domain.Enums.Currency.Usd ? r.TotalPrice * rate : r.TotalPrice;
+            }));
 
         var paymentsBySupplier = payments
             .GroupBy(p => p.SupplierId)
-            .ToDictionary(g => g.Key, g => g.Sum(p => ToTjs(p.Amount, p.Currency)));
+            .ToDictionary(g => g.Key, g => g.Sum(p =>
+            {
+                var rate = ratesByDate.GetValueOrDefault(p.PaymentDate.Date, 10.9m);
+                return p.Currency == Domain.Enums.Currency.Usd ? p.Amount * rate : p.Amount;
+            }));
 
         return supplierIds.ToDictionary(
             id => id,

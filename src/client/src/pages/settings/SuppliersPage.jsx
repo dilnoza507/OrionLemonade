@@ -7,7 +7,7 @@ const STATUSES = {
   Inactive: { label: 'Неактивен', color: 'muted' },
 };
 
-const currencyLabels = { Usd: 'USD', Tjs: 'TJS', Uzs: 'UZS' };
+const currencyLabels = { Usd: 'USD', Tjs: 'TJS' };
 
 export default function SuppliersPage() {
   const [suppliers, setSuppliers] = useState([]);
