@@ -65,14 +65,17 @@ public class ReportService : IReportService
         report.ProcurementTotalTjs = report.Procurement.Sum(x => x.TotalTjs);
         report.ProcurementTotalConvertedTjs = report.Procurement.Sum(x => x.TotalConvertedTjs);
 
-        // 5. Summary
+        // 5. COGS (Cost of Goods Sold)
+        var cogs = await CalculateCogsAsync(startDate, endDate, request.BranchId, cancellationToken);
+
+        // 6. Summary
         report.Summary = new ReportSummary
         {
             Revenue = report.SalesTotals.TotalAmount,
             Expenses = report.ExpensesTotal,
             Payroll = report.PayrollTotals.TotalNet,
-            Procurement = report.ProcurementTotalConvertedTjs,
-            NetProfit = report.SalesTotals.TotalAmount - report.ExpensesTotal - report.PayrollTotals.TotalNet - report.ProcurementTotalConvertedTjs
+            Cogs = cogs,
+            NetProfit = report.SalesTotals.TotalAmount - cogs - report.ExpensesTotal - report.PayrollTotals.TotalNet
         };
 
         return report;
@@ -224,6 +227,63 @@ public class ReportService : IReportService
             .ToList();
     }
 
+    private async Task<decimal> CalculateCogsAsync(DateTime startDate, DateTime endDate, int? branchId, CancellationToken cancellationToken)
+    {
+        var salesQuery = _dbContext.Set<Sale>()
+            .Include(s => s.Items)
+            .Where(s => s.SaleDate >= startDate && s.SaleDate <= endDate)
+            .Where(s => s.Status != SaleStatus.Cancelled);
+
+        if (branchId.HasValue)
+            salesQuery = salesQuery.Where(s => s.BranchId == branchId.Value);
+
+        var sales = await salesQuery.ToListAsync(cancellationToken);
+
+        // Collect unique (RecipeId, BranchId) keys from all sale items
+        var keys = sales
+            .SelectMany(s => s.Items.Select(i => new { s.BranchId, i.RecipeId }))
+            .Distinct()
+            .ToList();
+
+        if (keys.Count == 0)
+            return 0m;
+
+        // Load all ProductStock for those recipe+branch combos
+        var recipeIds = keys.Select(k => k.RecipeId).Distinct().ToList();
+        var branchIds = keys.Select(k => k.BranchId).Distinct().ToList();
+
+        var productStocks = await _dbContext.Set<ProductStock>()
+            .Where(ps => recipeIds.Contains(ps.RecipeId) && branchIds.Contains(ps.BranchId))
+            .OrderByDescending(ps => ps.ProductionDate)
+            .ToListAsync(cancellationToken);
+
+        decimal cogs = 0m;
+
+        foreach (var sale in sales)
+        {
+            foreach (var item in sale.Items)
+            {
+                // Find latest ProductStock where ProductionDate <= SaleDate
+                var stock = productStocks
+                    .FirstOrDefault(ps => ps.RecipeId == item.RecipeId
+                        && ps.BranchId == sale.BranchId
+                        && ps.ProductionDate <= sale.SaleDate);
+
+                // Fallback: any latest ProductStock for this recipe+branch
+                stock ??= productStocks
+                    .FirstOrDefault(ps => ps.RecipeId == item.RecipeId
+                        && ps.BranchId == sale.BranchId);
+
+                if (stock != null)
+                {
+                    cogs += item.Quantity * stock.UnitCostTjs;
+                }
+            }
+        }
+
+        return cogs;
+    }
+
     public async Task<byte[]> ExportGeneralReportToExcelAsync(GeneralReportRequest request, CancellationToken cancellationToken = default)
     {
         var report = await GetGeneralReportAsync(request, cancellationToken);
@@ -373,8 +433,8 @@ public class ReportService : IReportService
         summarySheet.Cell(5, 2).Value = -report.Summary.Expenses;
         summarySheet.Cell(6, 1).Value = "Зарплата";
         summarySheet.Cell(6, 2).Value = -report.Summary.Payroll;
-        summarySheet.Cell(7, 1).Value = $"Закупки (курс {report.ExchangeRate} TJS/USD)";
-        summarySheet.Cell(7, 2).Value = -report.Summary.Procurement;
+        summarySheet.Cell(7, 1).Value = "Себестоимость";
+        summarySheet.Cell(7, 2).Value = -report.Summary.Cogs;
         summarySheet.Cell(8, 1).Value = "Чистая прибыль";
         summarySheet.Cell(8, 2).Value = report.Summary.NetProfit;
         summarySheet.Row(8).Style.Font.Bold = true;

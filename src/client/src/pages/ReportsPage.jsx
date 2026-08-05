@@ -390,15 +390,8 @@ export default function ReportsPage() {
                     <td className="py-3 text-sm text-[hsl(var(--destructive))] text-right font-medium">-{formatMoney(report.summary.payroll)} TJS</td>
                   </tr>
                   <tr className="border-b border-[hsl(var(--border))]">
-                    <td className="py-3 text-sm text-[hsl(var(--foreground))]">
-                      Закупки
-                      {report.procurementTotalUsd > 0 && (
-                        <span className="text-xs text-[hsl(var(--muted-foreground))] ml-2">
-                          ({formatMoney(report.procurementTotalUsd)} USD × {report.exchangeRate} = TJS)
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 text-sm text-[hsl(var(--destructive))] text-right font-medium">-{formatMoney(report.summary.procurement)} TJS</td>
+                    <td className="py-3 text-sm text-[hsl(var(--foreground))]">Себестоимость</td>
+                    <td className="py-3 text-sm text-[hsl(var(--destructive))] text-right font-medium">-{formatMoney(report.summary.cogs)} TJS</td>
                   </tr>
                   <tr>
                     <td className="py-3 text-base font-semibold text-[hsl(var(--foreground))]">Чистая прибыль</td>

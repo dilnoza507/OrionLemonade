@@ -82,7 +82,7 @@ public class ReportSummary
     public decimal Revenue { get; set; }
     public decimal Expenses { get; set; }
     public decimal Payroll { get; set; }
-    public decimal Procurement { get; set; }
+    public decimal Cogs { get; set; }
     public decimal NetProfit { get; set; }
 }
 

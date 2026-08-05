@@ -321,7 +321,8 @@ public class ProductionService : IProductionService
                     ? lastReceipt.UnitPrice
                     : lastReceipt.UnitPrice / (exchangeRate > 0 ? exchangeRate : 1);
 
-                totalCostUsd += consumption.ActualQuantity * priceUsd;
+                var qty = consumption.ActualQuantity > 0 ? consumption.ActualQuantity : consumption.PlannedQuantity;
+                totalCostUsd += qty * priceUsd;
             }
         }
 
