@@ -302,57 +302,67 @@ export default function SalesPage() {
                 </td>
               </tr>
             ) : (
-              sales.map(sale => (
-                <tr key={sale.id} className="border-b border-[hsl(var(--border))] last:border-0 hover:bg-[hsl(var(--muted))]/50">
-                  <td className={`p-3 ${textClass}`}>{new Date(sale.saleDate).toLocaleDateString('ru-RU')}</td>
-                  <td className={`p-3 ${textClass}`}>{sale.branchName}</td>
-                  <td className={`p-3 ${textClass}`}>{sale.clientName}</td>
-                  <td className={`p-3 text-right ${textClass}`}>{sale.totalBlocks}</td>
-                  <td className="p-3 text-center">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[sale.statusName] || ''}`}>
-                      {statusLabels[sale.statusName] || sale.statusName}
-                    </span>
-                  </td>
-                  <td className="p-3 text-center">
-                    <span className={`px-2 py-1 rounded-full text-xs font-medium ${paymentStatusColors[sale.paymentStatusName] || ''}`}>
-                      {paymentStatusLabels[sale.paymentStatusName] || sale.paymentStatusName}
-                    </span>
-                  </td>
-                  <td className={`p-3 text-right ${textClass} font-medium`}>{sale.totalTjs.toLocaleString()}</td>
-                  <td className={`p-3 text-right ${sale.debtTjs > 0 ? 'text-[hsl(var(--warning))]' : textClass}`}>
-                    {sale.debtTjs.toLocaleString()}
-                  </td>
-                  <td className="p-3 text-right">
-                    <div className="flex justify-end gap-1">
-                      <button
-                        onClick={() => handleViewDetail(sale)}
-                        className="p-2 hover:bg-[hsl(var(--muted))] rounded-lg transition-colors"
-                        title="Просмотр"
-                      >
-                        <Eye className="w-4 h-4 text-[hsl(var(--primary))]" />
-                      </button>
-                      {!['Оплачено', 'Отменено'].includes(sale.statusName) && (
-                        <>
-                          <button
-                            onClick={() => handleEdit(sale)}
-                            className="p-2 hover:bg-[hsl(var(--muted))] rounded-lg transition-colors"
-                            title="Редактировать"
-                          >
-                            <Edit2 className="w-4 h-4 text-[hsl(var(--muted-foreground))]" />
-                          </button>
-                          <button
-                            onClick={() => handleDelete(sale.id)}
-                            className="p-2 hover:bg-[hsl(var(--muted))] rounded-lg transition-colors"
-                            title="Удалить"
-                          >
-                            <Trash2 className="w-4 h-4 text-[hsl(var(--destructive))]" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </td>
+              <>
+                {sales.map(sale => (
+                  <tr key={sale.id} className="border-b border-[hsl(var(--border))] last:border-0 hover:bg-[hsl(var(--muted))]/50">
+                    <td className={`p-3 ${textClass}`}>{new Date(sale.saleDate).toLocaleDateString('ru-RU')}</td>
+                    <td className={`p-3 ${textClass}`}>{sale.branchName}</td>
+                    <td className={`p-3 ${textClass}`}>{sale.clientName}</td>
+                    <td className={`p-3 text-right ${textClass}`}>{sale.totalBlocks}</td>
+                    <td className="p-3 text-center">
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${statusColors[sale.statusName] || ''}`}>
+                        {statusLabels[sale.statusName] || sale.statusName}
+                      </span>
+                    </td>
+                    <td className="p-3 text-center">
+                      <span className={`px-2 py-1 rounded-full text-xs font-medium ${paymentStatusColors[sale.paymentStatusName] || ''}`}>
+                        {paymentStatusLabels[sale.paymentStatusName] || sale.paymentStatusName}
+                      </span>
+                    </td>
+                    <td className={`p-3 text-right ${textClass} font-medium`}>{sale.totalTjs.toLocaleString()}</td>
+                    <td className={`p-3 text-right ${sale.debtTjs > 0 ? 'text-[hsl(var(--warning))]' : textClass}`}>
+                      {sale.debtTjs.toLocaleString()}
+                    </td>
+                    <td className="p-3 text-right">
+                      <div className="flex justify-end gap-1">
+                        <button
+                          onClick={() => handleViewDetail(sale)}
+                          className="p-2 hover:bg-[hsl(var(--muted))] rounded-lg transition-colors"
+                          title="Просмотр"
+                        >
+                          <Eye className="w-4 h-4 text-[hsl(var(--primary))]" />
+                        </button>
+                        {!['Оплачено', 'Отменено'].includes(sale.statusName) && (
+                          <>
+                            <button
+                              onClick={() => handleEdit(sale)}
+                              className="p-2 hover:bg-[hsl(var(--muted))] rounded-lg transition-colors"
+                              title="Редактировать"
+                            >
+                              <Edit2 className="w-4 h-4 text-[hsl(var(--muted-foreground))]" />
+                            </button>
+                            <button
+                              onClick={() => handleDelete(sale.id)}
+                              className="p-2 hover:bg-[hsl(var(--muted))] rounded-lg transition-colors"
+                              title="Удалить"
+                            >
+                              <Trash2 className="w-4 h-4 text-[hsl(var(--destructive))]" />
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-[hsl(var(--muted))]/50 border-t-2 border-[hsl(var(--border))]">
+                  <td className={`p-3 font-semibold ${textClass}`} colSpan={3}>ИТОГО</td>
+                  <td className={`p-3 text-right font-semibold ${textClass}`}>{sales.reduce((sum, s) => sum + s.totalBlocks, 0)}</td>
+                  <td colSpan={2}></td>
+                  <td className={`p-3 text-right font-semibold ${textClass}`}>{sales.reduce((sum, s) => sum + s.totalTjs, 0).toLocaleString()}</td>
+                  <td className={`p-3 text-right font-semibold text-[hsl(var(--warning))]`}>{sales.reduce((sum, s) => sum + s.debtTjs, 0).toLocaleString()}</td>
+                  <td></td>
                 </tr>
-              ))
+              </>
             )}
           </tbody>
         </table>

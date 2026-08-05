@@ -103,7 +103,7 @@ public class ReportService : IReportService
                 ClientId = g.Key.ClientId,
                 ClientName = g.Key.Name,
                 SalesCount = g.Count(),
-                TotalQuantity = g.SelectMany(s => s.Items).Sum(i => i.Quantity),
+                TotalQuantity = g.SelectMany(s => s.Items).Sum(i => i.Quantity / i.BlockSize),
                 TotalAmount = g.Sum(s => s.TotalTjs),
                 PaidAmount = g.Sum(s => s.PaidTjs),
                 DebtAmount = g.Sum(s => s.DebtTjs)
