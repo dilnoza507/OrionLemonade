@@ -1,0 +1,1 @@
+30 3 * * * postgres pg_dump -Fc oriondb > /var/backups/oriondb/oriondb-$(date +\%F).dump && find /var/backups/oriondb -name '*.dump' -mtime +14 -delete
