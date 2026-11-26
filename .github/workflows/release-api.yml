@@ -17,4 +17,3 @@ jobs:
     with:
       component: api
       context: src/server
-    secrets: inherit

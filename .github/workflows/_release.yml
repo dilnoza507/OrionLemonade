@@ -34,14 +34,6 @@ jobs:
           tags: |
             ${{ steps.v.outputs.image }}:${{ github.sha }}
             ${{ steps.v.outputs.image }}:latest
-          build-args: |
-            VITE_API_URL=${{ vars.API_URL }}
           cache-from: type=gha,scope=${{ inputs.component }}
           cache-to: type=gha,scope=${{ inputs.component }},mode=max
 
-      - uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ secrets.SSH_HOST }}
-          username: ${{ secrets.SSH_USER }}
-          key: ${{ secrets.SSH_KEY }}
-          script: cd ~/${{ inputs.component }} && docker compose pull && docker compose up -d && docker image prune -f

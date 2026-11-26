@@ -4,6 +4,8 @@ services:
   front:
     image: ${FRONT_IMAGE}:${FRONT_TAG:-latest}
     restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
     environment:
       FRONT_PORT: ${FRONT_PORT}
     ports:

@@ -4,6 +4,8 @@ services:
   api:
     image: ${API_IMAGE}:${API_TAG:-latest}
     restart: unless-stopped
+    labels:
+      com.centurylinklabs.watchtower.enable: "true"
     env_file: .env
     environment:
       ASPNETCORE_HTTP_PORTS: ${API_PORT}
