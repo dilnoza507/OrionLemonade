@@ -1,0 +1,12 @@
+name: orion-front
+
+services:
+  front:
+    image: ${FRONT_IMAGE}:${FRONT_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      FRONT_PORT: ${FRONT_PORT}
+    ports:
+      - "127.0.0.1:${FRONT_PORT}:${FRONT_PORT}"
+    logging:
+      options: { max-size: "20m", max-file: "5" }

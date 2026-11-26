@@ -59,13 +59,7 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins(
-                "http://localhost:5173",
-                "http://localhost:5174",
-                "http://localhost:5175",
-                "http://155.212.137.123",
-                "https://155.212.137.123"
-            )
+        policy.WithOrigins(builder.Configuration["Cors:Origins"]!.Split(','))
             .AllowAnyMethod()
             .AllowAnyHeader();
     });

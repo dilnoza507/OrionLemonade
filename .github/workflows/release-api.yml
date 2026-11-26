@@ -1,0 +1,20 @@
+name: release api
+
+on:
+  push:
+    branches: [main]
+    paths: [src/server/**]
+  workflow_dispatch:
+
+concurrency: release-api
+
+jobs:
+  release:
+    uses: ./.github/workflows/_release.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      component: api
+      context: src/server
+    secrets: inherit
